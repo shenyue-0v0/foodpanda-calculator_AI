@@ -144,3 +144,25 @@ def heatmap_chart(monthly_fee, plan_name):
         fig, f"所有組合一次看（紅色虧、藍色省）<br><sup>{plan_name}</sup>",
         "每月達門檻訂單數（次）", "每單省（元）", "兩個軸都是情境假設，不是實測資料",
     )
+
+
+def make_compact(fig):
+    """手機版排版：螢幕窄，所以縮小字和邊界，並把太長的文字換行（<br> 就是換行）。"""
+    title = fig.layout.title.text.replace("？（", "？<br><sup>（")
+    fig.update_layout(
+        title={"text": title, "font": {"size": 17}, "x": 0.03, "xanchor": "left"},
+        font={"size": 12},
+        height=430,
+        margin={"l": 50, "r": 15, "t": 95, "b": 105},
+        dragmode=False,  # 關掉拖曳縮放，手指滑過圖表時才能正常捲動頁面
+    )
+    for trace in fig.data:
+        if trace.name:
+            trace.name = trace.name.replace("湊單品價值", "價值")  # 縮短圖例，才排得進一行
+        if trace.type == "heatmap":
+            trace.colorbar.update(title="元", thickness=10)
+    # 最後一個 annotation 是 apply_style 加的資料說明
+    note = fig.layout.annotations[-1]
+    note.update(text=note.text.replace("，使用", "，<br>使用"), align="left",
+                font={"size": 10}, xshift=-35, yshift=-55)
+    return fig

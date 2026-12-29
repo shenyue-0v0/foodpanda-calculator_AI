@@ -28,15 +28,21 @@ def money(amount):
     return f"{round(abs(amount), 1):,g}"
 
 
+# 瀏覽器會用 User-Agent 這段文字自我介紹，手機的裡面會有 "Mobi"
+is_mobile = "Mobi" in (st.context.headers.get("User-Agent") or "")
+
+
 def show_chart(fig, filename):
-    """顯示圖表。滑鼠移到圖上，按右上角的相機圖示就能下載 PNG。"""
+    """顯示圖表。電腦版按圖右上角的相機圖示就能下載 PNG；手機版隱藏工具列。"""
+    if is_mobile:
+        fig = charts.make_compact(fig)
     st.plotly_chart(
         fig,
         theme=None,  # 不套用 Streamlit 的配色，讓下載的圖和畫面一樣
         width="stretch",
         key=filename,
         config={
-            "displayModeBar": True,
+            "displayModeBar": not is_mobile,
             "displaylogo": False,
             "toImageButtonOptions": {"format": "png", "filename": filename, "scale": 2},
         },
@@ -132,6 +138,11 @@ with tab_topup:
         else:
             st.write(f"剛好湊到門檻時，餐點金額超過 **{money(max(breakeven_meal, 0))} 元** 才划算。")
 
+    st.info(
+        "**平台費呢？** 湊不湊都要付，所以比較時當作一樣，沒有列入。"
+        "實際上訂單金額變高，平台費可能多幾元，湊單會再不划算一點。"
+    )
+
     show_chart(charts.topup_chart(fee, source_note(fee == average_fee)), "圖1_湊單損益兩平")
 
 # ---------- 分頁 2：會員 ----------
@@ -170,6 +181,19 @@ with tab_member:
             f"每單省 {money(per_order)} 元，月費換算 {money(monthly_fee)} 元，"
             f"每月至少點 **{breakeven} 次** 才回本。"
         )
+
+    # 平台費說明：會員和非會員都要付，真正影響結果的是兩者的差額
+    platform_gap = round(platform_normal - platform_member, 1)
+    if platform_gap == 0:
+        gap_text = "目前沒有會員價的資料，先假設兩者相同，差額是 0 元，所以可能低估會員省的錢。"
+    elif platform_gap > 0:
+        gap_text = f"會員每單少付 {money(platform_gap)} 元，已經算進每單省的錢。"
+    else:
+        gap_text = f"會員每單多付 {money(platform_gap)} 元，已經從每單省的錢扣掉。"
+    st.info(
+        f"**平台費呢？** 會員和非會員都要付，只計算差額："
+        f"{money(platform_normal)} - {money(platform_member)}。{gap_text}"
+    )
 
     uses_average = member_fee == average_fee and platform_normal == platform_member
     show_chart(
