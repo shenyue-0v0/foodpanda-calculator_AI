@@ -65,6 +65,6 @@ def order_total(meal, topup, delivery, platform):
     return meal + topup + delivery + platform
 
 
-def monthly_total(orders, delivery, platform, monthly_fee):
-    """一個月的外送相關花費：（外送費 + 平台費）× 次數 + 會員月費。"""
-    return (delivery + platform) * orders + monthly_fee
+def monthly_total(orders, delivery, platform_total, monthly_fee):
+    """一個月的外送相關花費：外送費 × 次數 + 平台費總支出 + 會員月費。"""
+    return delivery * orders + platform_total + monthly_fee

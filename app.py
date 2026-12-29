@@ -33,6 +33,17 @@ def money(amount):
 is_mobile = "Mobi" in (st.context.headers.get("User-Agent") or "")
 
 
+def show_platform(amount):
+    """平台費有填就顯示金額，沒填就顯示「未填」，不替使用者估算。"""
+    return "未填" if amount is None else money(amount)
+
+
+PLATFORM_NOTE = (
+    "平台費：沒有查到官方公布的計算方式，所以不估算。"
+    "照帳單填上實際金額，只會加進總額，不影響結論。"
+)
+
+
 def show_chart(fig, filename):
     """顯示圖表。電腦版按圖右上角的相機圖示就能下載 PNG；手機版隱藏工具列。"""
     if is_mobile:
@@ -55,9 +66,6 @@ stores = pd.read_csv(Path(__file__).parent / "stores.csv", encoding="utf-8-sig")
 # mean 是平均；外送費留空（免運、看不到原價）的訂單會自動跳過，不會當成 0 元
 average_fee = round(float(stores["外送費"].mean()), 1)
 fee_count = int(stores["外送費"].count())  # 有幾筆看得到外送費
-# 平台費 2026 年 11、12 月調漲過，本專案以舊制為準，所以只平均「舊制」的訂單
-old_orders = stores[stores["平台費時期"] == "舊制"]
-average_platform = round(float(old_orders["平台費"].mean()), 1)
 # 只要還有店名含「測試」，就當作測試資料
 is_test = bool(stores["店家"].str.contains("測試").any())
 
@@ -68,7 +76,7 @@ def source_note(uses_average):
         return "費用為手動輸入，使用次數為情境假設"
     if is_test:
         return "【測試資料】費用不是實測，使用次數為情境假設"
-    return f"費用取自實際訂單（平台費以舊制為準，外送費取 {fee_count} 筆平均），使用次數為情境假設"
+    return f"外送費為 {fee_count} 筆實際訂單的平均，使用次數為情境假設"
 
 
 # ---------- 標題 ----------
@@ -105,8 +113,8 @@ with tab_topup:
         help="會自動填入還差的金額；改成你實際要加的品項價格。",
     )
     platform_fee = col5.number_input(
-        "平台費（不影響結論）", min_value=0.0, value=average_platform, step=1.0, format="%.1f",
-        help="不知道就不用改。湊不湊都要付一樣的平台費，所以填多少結論都相同。",
+        "平台費（選填，不影響結論）", min_value=0.0, value=None, step=1.0, format="%.1f",
+        placeholder="可不填", help="請照結帳頁上的金額填。湊不湊都要付，所以不影響結論。",
     )
     value = st.slider(
         "湊單品對你值多少？（0% = 完全不需要，100% = 本來就要買）",
@@ -141,8 +149,8 @@ with tab_topup:
     # 把兩種選擇的每一項費用列出來比較
     delivery_before = 0 if has_free_delivery and meal >= threshold else fee
     delivery_after = 0 if has_free_delivery and meal + topup >= threshold else fee
-    total_before = order_total(meal, 0, delivery_before, platform_fee)
-    total_after = order_total(meal, topup, delivery_after, platform_fee)
+    total_before = order_total(meal, 0, delivery_before, platform_fee or 0)
+    total_after = order_total(meal, topup, delivery_after, platform_fee or 0)
     worth = topup * value  # 湊單品對你真正有用的價值
     st.markdown(
         f"""
@@ -151,15 +159,15 @@ with tab_topup:
 | 原本的金額 | {money(meal)} | {money(meal)} |
 | 湊單品 | 0 | {money(topup)} |
 | 外送費 | {money(delivery_before)} | {money(delivery_after)} |
-| 平台費 | {money(platform_fee)} | {money(platform_fee)} |
-| **實付總額** | **{money(total_before)}** | **{money(total_after)}** |
+| 平台費 | {show_platform(platform_fee)} | {show_platform(platform_fee)} |
+| **{"總額（未含平台費）" if platform_fee is None else "實付總額"}** | **{money(total_before)}** | **{money(total_after)}** |
 | 扣掉湊單品對你的價值 | 0 | {"-" if worth else ""}{money(worth)} |
 | **真正的花費** | **{money(total_before)}** | **{money(total_after - worth)}** |
 """
     )
 
     who = "店家有免運活動" if status == "沒開會員，店家有免運活動" else "已開會員者"
-    st.caption("平台費湊不湊都要付，只加進總額給你參考，不影響要不要湊的結論。")
+    st.caption(PLATFORM_NOTE)
 
     show_chart(charts.topup_chart(fee, threshold, who, source_note(fee == average_fee)), "圖1_湊單損益兩平")
 
@@ -176,9 +184,9 @@ with tab_member:
     member_fee = col2.number_input(
         "平均外送費（元）", min_value=0.0, value=average_fee, step=1.0, format="%.1f"
     )
-    platform_both = col3.number_input(
-        "平台費（不影響結論）", min_value=0.0, value=average_platform, step=1.0, format="%.1f",
-        help="不知道就不用改。會員免的是外送費，平台費大家都要付，所以填多少結論都相同。",
+    platform_total = col3.number_input(
+        "每月平台費總支出（選填，不影響結論）", min_value=0.0, value=None, step=1.0, format="%.1f",
+        placeholder="可不填", help="把這個月每張帳單的平台費加起來。有沒有開會員都要付，所以不影響結論。",
     )
 
     per_order = member_fee  # 會員每單省下的就是外送費
@@ -201,22 +209,19 @@ with tab_member:
         )
 
     # 把一個月的每一項費用列出來比較（商品的錢兩邊一樣，所以不列）
-    total_normal = monthly_total(orders, member_fee, platform_both, 0)
-    total_member = monthly_total(orders, 0, platform_both, monthly_fee)
+    total_normal = monthly_total(orders, member_fee, platform_total or 0, 0)
+    total_member = monthly_total(orders, 0, platform_total or 0, monthly_fee)
     st.markdown(
         f"""
 | 每月 {orders} 次的費用（元） | 沒開會員 | 有開會員 |
 |---|---|---|
 | 外送費 | {money(member_fee)} × {orders} = {money(member_fee * orders)} | 0（免費） |
-| 平台費 | {money(platform_both)} × {orders} = {money(platform_both * orders)} | {money(platform_both)} × {orders} = {money(platform_both * orders)} |
+| 平台費總支出 | {show_platform(platform_total)} | {show_platform(platform_total)} |
 | 會員月費 | 0 | {money(monthly_fee)} |
-| **合計** | **{money(total_normal)}** | **{money(total_member)}** |
+| **{"合計（未含平台費）" if platform_total is None else "合計"}** | **{money(total_normal)}** | **{money(total_member)}** |
 """
     )
-    st.caption(
-        "會員免的是外送費，平台費大家都要付，只加進總額給你參考，不影響要不要開會員的結論。"
-        "會員的平台費通常較低，所以實際上可能再多省一點。"
-    )
+    st.caption(PLATFORM_NOTE)
 
     uses_average = member_fee == average_fee
     show_chart(
@@ -234,8 +239,8 @@ with st.expander("資料來源與計算假設"):
     st.write("**測試資料**" if is_test else f"**{len(stores)} 筆訂單紀錄，其中 {fee_count} 筆看得到外送費**")
     st.dataframe(stores, hide_index=True)
     st.markdown(
-        "- 平台費以 2026 年 11、12 月調漲前的舊制為準，不代表現在的費用。\n"
-        "- 不計折扣碼、信用卡回饋，並假設湊單不影響平台費。\n"
+        "- 平台費沒有查到官方公布的計算方式，所以不估算；計算時當作兩邊付一樣多，不影響結論。\n"
+        "- 不計折扣碼、信用卡回饋，使用次數為情境假設。\n"
         "- 已開會員者的月費已經付了，所以單筆湊單不再扣月費。\n"
         "- pandapro 費率為媒體整理："
         "[SOGI](https://www.sogi.com.tw/articles/foodpanda/6270113)、"
