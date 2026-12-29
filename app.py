@@ -88,17 +88,16 @@ with tab_topup:
     has_free_delivery = status != "沒開會員，也沒有活動"
 
     col1, col2, col3, col4, col5 = st.columns(5)  # 把畫面切成五欄
-    meal = col1.number_input("餐點金額（元）", min_value=0, value=140, step=1)
+    meal = col1.number_input("金額（元）", min_value=0, value=140, step=1)
     fee = col2.number_input(
         "外送費（元）", min_value=0.0, value=average_fee, step=1.0, format="%.1f"
     )
     threshold = col3.number_input(
         "免運門檻（元）", min_value=1, value=MEMBER_THRESHOLD, step=1,
-        disabled=status != "沒開會員，店家有免運活動",
-        help="會員固定 179 元；非會員請看店家活動寫的門檻。",
+        disabled=not has_free_delivery,  # 沒有免運可用時，門檻沒有意義，所以鎖住
+        key=f"threshold_{status}",       # 切換情況時，門檻會回到預設值
+        help="會員：美食填 179，生鮮雜貨填 279。非會員請看店家活動寫的門檻。",
     )
-    if status == "已開會員":
-        threshold = MEMBER_THRESHOLD
 
     gap = max(threshold - meal, 0)  # 還差多少元，最小是 0
     topup = col4.number_input(
@@ -137,7 +136,7 @@ with tab_topup:
         if breakeven_meal is None:
             st.write("湊單品本來就要買，所以湊到門檻一定省下外送費。")
         else:
-            st.write(f"剛好湊到門檻時，餐點金額超過 **{money(max(breakeven_meal, 0))} 元** 才划算。")
+            st.write(f"剛好湊到門檻時，原本金額超過 **{money(max(breakeven_meal, 0))} 元** 才划算。")
 
     # 把兩種選擇的每一項費用列出來比較
     delivery_before = 0 if has_free_delivery and meal >= threshold else fee
@@ -149,7 +148,7 @@ with tab_topup:
         f"""
 | 費用（元） | 不湊 | 湊單 |
 |---|---|---|
-| 餐點 | {money(meal)} | {money(meal)} |
+| 原本的金額 | {money(meal)} | {money(meal)} |
 | 湊單品 | 0 | {money(topup)} |
 | 外送費 | {money(delivery_before)} | {money(delivery_after)} |
 | 平台費 | {money(platform_fee)} | {money(platform_fee)} |
@@ -159,9 +158,10 @@ with tab_topup:
 """
     )
 
+    who = "店家有免運活動" if status == "沒開會員，店家有免運活動" else "已開會員者"
     st.caption("平台費湊不湊都要付，只加進總額給你參考，不影響要不要湊的結論。")
 
-    show_chart(charts.topup_chart(fee, source_note(fee == average_fee)), "圖1_湊單損益兩平")
+    show_chart(charts.topup_chart(fee, threshold, who, source_note(fee == average_fee)), "圖1_湊單損益兩平")
 
 # ---------- 分頁 2：會員 ----------
 with tab_member:
@@ -169,7 +169,10 @@ with tab_member:
     monthly_fee = PLANS[plan_name]
 
     col1, col2, col3 = st.columns(3)
-    orders = col1.number_input("每月達 179 元的訂單數（次）", min_value=0, value=4, step=1)
+    orders = col1.number_input(
+        "每月達免運門檻的訂單數（次）", min_value=0, value=4, step=1,
+        help="美食滿 179 元、生鮮雜貨滿 279 元才算一次。",
+    )
     member_fee = col2.number_input(
         "平均外送費（元）", min_value=0.0, value=average_fee, step=1.0, format="%.1f"
     )
@@ -197,7 +200,7 @@ with tab_member:
             f"每月至少點 **{breakeven} 次** 才回本。"
         )
 
-    # 把一個月的每一項費用列出來比較（餐點錢兩邊一樣，所以不列）
+    # 把一個月的每一項費用列出來比較（商品的錢兩邊一樣，所以不列）
     total_normal = monthly_total(orders, member_fee, platform_both, 0)
     total_member = monthly_total(orders, 0, platform_both, monthly_fee)
     st.markdown(

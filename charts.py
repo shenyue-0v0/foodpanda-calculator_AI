@@ -3,7 +3,6 @@
 import plotly.graph_objects as go
 
 from calculator import (
-    MEMBER_THRESHOLD,
     member_breakeven_orders,
     member_monthly_saving,
     topup_breakeven,
@@ -37,30 +36,34 @@ def apply_style(fig, title, x_title, y_title, note):
     return fig
 
 
-def topup_chart(fee, note):
-    """圖 1：餐點金額 80 到 178 元，湊到剛好 179 元會省還是虧。"""
+def topup_chart(fee, threshold, who, note):
+    """圖 1：離門檻 99 元到 1 元之間，湊到剛好達門檻會省還是虧。
+
+    門檻 179 元時，X 軸是 80 到 178 元；門檻 279 元時，是 180 到 278 元。
+    """
     fig = go.Figure()
-    meals = list(range(80, 179))  # range 不含最後一個數字，所以寫 179 會到 178
+    first, last = max(threshold - 99, 0), threshold - 1
+    meals = list(range(first, last + 1))  # range 不含最後一個數字，所以要加 1
 
     for value, color in [(0, BLUE), (0.5, ORANGE), (1, AQUA)]:
         savings = [
-            topup_saving(b, fee, MEMBER_THRESHOLD, MEMBER_THRESHOLD - b, value)
+            topup_saving(b, fee, threshold, threshold - b, value)
             for b in meals
         ]
         name = f"湊單品價值 {value:.0%}"
         fig.add_scatter(
             x=meals, y=savings, mode="lines", name=name,
             line={"color": color, "width": 3},
-            hovertemplate="餐點 %{x} 元，淨省 %{y:.1f} 元",
+            hovertemplate="金額 %{x} 元，淨省 %{y:.1f} 元",
         )
         # 在線的左端直接標名字，不必靠顏色分辨
         fig.add_annotation(
-            x=80, y=savings[0], text=f"{value:.0%}", showarrow=False,
+            x=first, y=savings[0], text=f"{value:.0%}", showarrow=False,
             xanchor="left", yshift=-16,
         )
         # 標出損益兩平點（剛好不賺不賠的地方）
-        point = topup_breakeven(fee, MEMBER_THRESHOLD, value)
-        if point is not None and 80 <= point <= 178:
+        point = topup_breakeven(fee, threshold, value)
+        if point is not None and first <= point <= last:
             fig.add_scatter(
                 x=[point], y=[0], mode="markers+text", showlegend=False,
                 marker={"color": color, "size": 12, "line": {"color": "white", "width": 2}},
@@ -71,8 +74,8 @@ def topup_chart(fee, note):
     fig.add_hline(y=0, line_color=INK, line_width=1.5)  # Y=0：上面是省，下面是虧
     fig.update_layout(hovermode="x unified")
     return apply_style(
-        fig, f"湊到 {MEMBER_THRESHOLD} 元划算嗎？（外送費 {fee:g} 元，適用已開會員者）",
-        "餐點金額（元）", "淨省（元）", note,
+        fig, f"湊到 {threshold} 元划算嗎？（外送費 {fee:g} 元，適用{who}）",
+        "金額（元）", "淨省（元）", note,
     )
 
 
