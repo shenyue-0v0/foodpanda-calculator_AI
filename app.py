@@ -15,7 +15,8 @@ from calculator import (
     PLANS,
     member_breakeven_orders,
     member_monthly_saving,
-    saving_per_order,
+    monthly_total,
+    order_total,
     topup_breakeven,
     topup_saving,
 )
@@ -86,7 +87,7 @@ with tab_topup:
     )
     has_free_delivery = status != "沒開會員，也沒有活動"
 
-    col1, col2, col3, col4 = st.columns(4)  # 把畫面切成四欄
+    col1, col2, col3, col4, col5 = st.columns(5)  # 把畫面切成五欄
     meal = col1.number_input("餐點金額（元）", min_value=0, value=140, step=1)
     fee = col2.number_input(
         "外送費（元）", min_value=0.0, value=average_fee, step=1.0, format="%.1f"
@@ -103,6 +104,10 @@ with tab_topup:
     topup = col4.number_input(
         "湊單金額（元）", min_value=0, value=gap, step=1,
         help="會自動填入還差的金額；改成你實際要加的品項價格。",
+    )
+    platform_fee = col5.number_input(
+        "平台費（不影響結論）", min_value=0.0, value=average_platform, step=1.0, format="%.1f",
+        help="不知道就不用改。湊不湊都要付一樣的平台費，所以填多少結論都相同。",
     )
     value = st.slider(
         "湊單品對你值多少？（0% = 完全不需要，100% = 本來就要買）",
@@ -126,10 +131,6 @@ with tab_topup:
             st.error(f"# 不要湊，會多花 {money(saving)} 元")
         else:
             st.info("# 剛好打平，湊不湊都一樣")
-        st.write(
-            f"省下外送費 {money(fee)} 元，"
-            f"湊單浪費 {topup} ×（1 - {value:.0%}）= {money(topup * (1 - value))} 元"
-        )
 
     if has_free_delivery and meal < threshold:
         breakeven_meal = topup_breakeven(fee, threshold, value)
@@ -138,10 +139,27 @@ with tab_topup:
         else:
             st.write(f"剛好湊到門檻時，餐點金額超過 **{money(max(breakeven_meal, 0))} 元** 才划算。")
 
-    st.info(
-        "**平台費呢？** 湊不湊都要付，所以比較時當作一樣，沒有列入。"
-        "實際上訂單金額變高，平台費可能多幾元，湊單會再不划算一點。"
+    # 把兩種選擇的每一項費用列出來比較
+    delivery_before = 0 if has_free_delivery and meal >= threshold else fee
+    delivery_after = 0 if has_free_delivery and meal + topup >= threshold else fee
+    total_before = order_total(meal, 0, delivery_before, platform_fee)
+    total_after = order_total(meal, topup, delivery_after, platform_fee)
+    worth = topup * value  # 湊單品對你真正有用的價值
+    st.markdown(
+        f"""
+| 費用（元） | 不湊 | 湊單 |
+|---|---|---|
+| 餐點 | {money(meal)} | {money(meal)} |
+| 湊單品 | 0 | {money(topup)} |
+| 外送費 | {money(delivery_before)} | {money(delivery_after)} |
+| 平台費 | {money(platform_fee)} | {money(platform_fee)} |
+| **實付總額** | **{money(total_before)}** | **{money(total_after)}** |
+| 扣掉湊單品對你的價值 | 0 | {"-" if worth else ""}{money(worth)} |
+| **真正的花費** | **{money(total_before)}** | **{money(total_after - worth)}** |
+"""
     )
+
+    st.caption("平台費湊不湊都要付，只加進總額給你參考，不影響要不要湊的結論。")
 
     show_chart(charts.topup_chart(fee, source_note(fee == average_fee)), "圖1_湊單損益兩平")
 
@@ -150,20 +168,17 @@ with tab_member:
     plan_name = st.radio("方案", list(PLANS), horizontal=True)
     monthly_fee = PLANS[plan_name]
 
-    col1, col2, col3, col4 = st.columns(4)
+    col1, col2, col3 = st.columns(3)
     orders = col1.number_input("每月達 179 元的訂單數（次）", min_value=0, value=4, step=1)
     member_fee = col2.number_input(
         "平均外送費（元）", min_value=0.0, value=average_fee, step=1.0, format="%.1f"
     )
-    platform_normal = col3.number_input(
-        "非會員平台費（元）", min_value=0.0, value=average_platform, step=1.0, format="%.1f"
-    )
-    platform_member = col4.number_input(
-        "會員平台費（元）", min_value=0.0, value=platform_normal, step=1.0, format="%.1f",
-        help="預設和非會員相同，會低估會員省的錢，是保守算法。",
+    platform_both = col3.number_input(
+        "平台費（不影響結論）", min_value=0.0, value=average_platform, step=1.0, format="%.1f",
+        help="不知道就不用改。會員免的是外送費，平台費大家都要付，所以填多少結論都相同。",
     )
 
-    per_order = round(saving_per_order(member_fee, platform_normal, platform_member), 1)
+    per_order = member_fee  # 會員每單省下的就是外送費
     monthly_saving = member_monthly_saving(per_order, orders, monthly_fee)
     breakeven = member_breakeven_orders(per_order, monthly_fee)
 
@@ -182,20 +197,25 @@ with tab_member:
             f"每月至少點 **{breakeven} 次** 才回本。"
         )
 
-    # 平台費說明：會員和非會員都要付，真正影響結果的是兩者的差額
-    platform_gap = round(platform_normal - platform_member, 1)
-    if platform_gap == 0:
-        gap_text = "目前沒有會員價的資料，先假設兩者相同，差額是 0 元，所以可能低估會員省的錢。"
-    elif platform_gap > 0:
-        gap_text = f"會員每單少付 {money(platform_gap)} 元，已經算進每單省的錢。"
-    else:
-        gap_text = f"會員每單多付 {money(platform_gap)} 元，已經從每單省的錢扣掉。"
-    st.info(
-        f"**平台費呢？** 會員和非會員都要付，只計算差額："
-        f"{money(platform_normal)} - {money(platform_member)}。{gap_text}"
+    # 把一個月的每一項費用列出來比較（餐點錢兩邊一樣，所以不列）
+    total_normal = monthly_total(orders, member_fee, platform_both, 0)
+    total_member = monthly_total(orders, 0, platform_both, monthly_fee)
+    st.markdown(
+        f"""
+| 每月 {orders} 次的費用（元） | 沒開會員 | 有開會員 |
+|---|---|---|
+| 外送費 | {money(member_fee)} × {orders} = {money(member_fee * orders)} | 0（免費） |
+| 平台費 | {money(platform_both)} × {orders} = {money(platform_both * orders)} | {money(platform_both)} × {orders} = {money(platform_both * orders)} |
+| 會員月費 | 0 | {money(monthly_fee)} |
+| **合計** | **{money(total_normal)}** | **{money(total_member)}** |
+"""
+    )
+    st.caption(
+        "會員免的是外送費，平台費大家都要付，只加進總額給你參考，不影響要不要開會員的結論。"
+        "會員的平台費通常較低，所以實際上可能再多省一點。"
     )
 
-    uses_average = member_fee == average_fee and platform_normal == platform_member
+    uses_average = member_fee == average_fee
     show_chart(
         charts.member_chart(per_order, monthly_fee, plan_name, source_note(uses_average)),
         "圖2_會員回本",

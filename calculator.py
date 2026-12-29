@@ -47,11 +47,6 @@ def topup_breakeven(fee, threshold, value):
     return threshold - fee / (1 - value)
 
 
-def saving_per_order(fee, platform_normal, platform_member):
-    """會員每一單省多少元 (S)：外送費 + 兩種平台費的差額。"""
-    return fee + platform_normal - platform_member
-
-
 def member_monthly_saving(per_order, orders, monthly_fee):
     """會員每月淨省 = 每單省的錢 × 每月次數 - 月費。"""
     return per_order * orders - monthly_fee
@@ -63,3 +58,13 @@ def member_breakeven_orders(per_order, monthly_fee):
         return None
     # ceil 是無條件進位：算出 3.97 次，就要點滿 4 次才回本
     return math.ceil(monthly_fee / per_order)
+
+
+def order_total(meal, topup, delivery, platform):
+    """一張訂單實際要付多少：餐點 + 湊單品 + 外送費 + 平台費。"""
+    return meal + topup + delivery + platform
+
+
+def monthly_total(orders, delivery, platform, monthly_fee):
+    """一個月的外送相關花費：（外送費 + 平台費）× 次數 + 會員月費。"""
+    return (delivery + platform) * orders + monthly_fee
