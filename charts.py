@@ -156,14 +156,28 @@ def make_compact(fig):
         title={"text": title, "font": {"size": 17}, "x": 0.03, "xanchor": "left"},
         font={"size": 12},
         height=430,
-        margin={"l": 50, "r": 15, "t": 95, "b": 105},
+        margin={"l": 50, "r": 35, "t": 95, "b": 105},
         dragmode=False,  # 關掉拖曳縮放，手指滑過圖表時才能正常捲動頁面
+        showlegend=False,  # 圖例在窄螢幕會折行、壓到副標題，所以改成把名字寫在線旁邊
+        hoverlabel={"font": {"size": 11}},  # 點圖表時跳出的資訊框，字縮小一點
     )
     for trace in fig.data:
         if trace.name:
-            trace.name = trace.name.replace("湊單品價值", "價值")  # 縮短圖例，才排得進一行
+            # 資訊框每行只留「0%：-71.1 元」，框變窄才不會蓋住整張圖
+            trace.name = trace.name.replace("湊單品價值 ", "")
+            trace.hovertemplate = "%{y:.1f} 元"
+        if trace.type == "scatter" and trace.mode == "markers+text":
+            trace.cliponaxis = False  # 點靠近右邊界時，數字不要被切掉
+            if trace.marker.color == ORANGE:
+                trace.textposition = "top left"  # 放左上方，才不會壓到藍線
         if trace.type == "heatmap":
             trace.colorbar.update(title="元", thickness=10)
+    # 沒有圖例了，所以線旁邊的「0%」要寫完整，才知道是什麼的 0%
+    for label in fig.layout.annotations[:-1]:
+        if label.text == "100%":
+            label.yshift = 12  # 綠線的名字移到線上方，下面的空間留給損益兩平點的數字
+        label.text = f"湊單品價值 {label.text}"
+        label.update(bgcolor="white", borderpad=0)  # 加白底，剛好疊到 0 的黑線時也看得清楚
     # 最後一個 annotation 是 apply_style 加的資料說明
     note = fig.layout.annotations[-1]
     note.update(text=note.text.replace("，使用", "，<br>使用"), align="left",
