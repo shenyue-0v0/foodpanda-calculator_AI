@@ -116,7 +116,7 @@ def people_chart(average_fee, monthly_fee, plan_name, note):
         go.Bar(
             x=list(people.keys()), y=savings, width=0.45,
             marker_color=[BLUE if s >= 0 else RED for s in savings],  # 省是藍色，虧是紅色
-            text=[f"{s:+.0f} 元" for s in savings], textposition="outside",
+            text=[f"{round(s, 1):+g} 元" for s in savings], textposition="outside",
             cliponaxis=False,
             hovertemplate="%{x}<br>淨省 %{y:.0f} 元<extra></extra>",
         )
